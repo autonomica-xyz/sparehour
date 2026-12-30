@@ -104,8 +104,22 @@ class ArtifactStore:
             try:
                 with Image.open(path) as image:
                     image.verify()
+                # Pillow's verify() exhausts the parser, so reopen before
+                # inspecting decoded attributes of this untrusted artifact.
+                with Image.open(path) as image:
+                    mode = image.mode
             except Exception as exc:
                 raise ArtifactError(f"artifact is not a decodable image: {exc}") from exc
+            # CVE-2026-137940 is reachable only when ImageMath divides or
+            # modulo-reduces mode-"I" (signed 32-bit) pixels by -1. Sparehour
+            # never calls ImageMath, so this is defense in depth for artifact
+            # consumers: refuse crafted TIFFs that open as mode I. Only the
+            # first frame is checked, so it does not replace the Pillow fix.
+            # Drop this guard once the installed Pillow is >= 13.1.0.
+            if mode == "I":
+                raise ArtifactError(
+                    "artifact image mode I is not accepted"
+                )
             return
         if validator == "media_probe":
             try:
