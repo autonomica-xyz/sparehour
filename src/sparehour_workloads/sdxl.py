@@ -280,7 +280,7 @@ def _load_pipeline(
             use_safetensors=True,
             cache_dir=cache_dir,
         )
-    pipeline.enable_vae_slicing()
+    pipeline.vae.enable_slicing()
     pipeline.set_progress_bar_config(disable=True)
     return pipeline.to(device)
 
