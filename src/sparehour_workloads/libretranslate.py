@@ -28,6 +28,7 @@ import re
 import threading
 import time
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -61,8 +62,9 @@ MIN_RUN_CHARS = 12
 MIN_SYMBOL_RUN_CHARS = 24
 MIN_DISTINCT_TOKENS = 24
 # Distinct ratios fall as text grows, so they are compared over windows of
-# this many tokens rather than over whole segments of different lengths.
-DISTINCT_WINDOW = 128
+# these many tokens rather than over whole segments of different lengths. A
+# window of n tokens shows loops with a period of up to about n / 5 tokens.
+DISTINCT_WINDOWS = (128, 512, 2048)
 LOW_DISTINCT_RATIO = 0.2
 DISTINCT_RATIO_DROP = 2.5
 # Text with at least this many characters and fewer than one space per
@@ -73,6 +75,9 @@ MAX_NGRAM = 4
 # Unspaced scripts draw on few distinct characters (about 70 for Thai), so
 # their distinct ratio is measured over runs of this many characters.
 SHINGLE_CHARS = 4
+# Letters to Python, but also drawn out as rules and filler: the Japanese
+# prolonged sound mark and the Arabic tatweel.
+FILLER_LETTERS = "\u30fc\u0640"
 
 _CONTROL_CHARS = re.compile(r"[^\x20-\x7e\r\n\t]")
 
@@ -238,31 +243,36 @@ def _tokenize(text: str) -> list[str]:
 
 
 def _has_letter(text: str) -> bool:
-    return any(char.isalpha() for char in text)
+    return any(char.isalpha() and char not in FILLER_LETTERS for char in text)
 
 
-def _distinct_units(text: str) -> list[str]:
-    """Whitespace tokens, or character shingles for unspaced CJK/Thai.
+def _has_no_letter(text: str) -> bool:
+    return not _has_letter(text)
 
-    Units without a letter are dropped so rules and leaders do not count.
-    """
-    if _is_unspaced(text):
-        units = [
-            text[index : index + SHINGLE_CHARS]
-            for index in range(len(text) - SHINGLE_CHARS + 1)
-        ]
-    else:
-        units = text.split()
-    return [unit for unit in units if _has_letter(unit)]
+
+def _has_letter_or_digit(text: str) -> bool:
+    return any(char.isalnum() and char not in FILLER_LETTERS for char in text)
+
+
+def _shingles(text: str) -> list[str]:
+    return [
+        text[index : index + SHINGLE_CHARS]
+        for index in range(len(text) - SHINGLE_CHARS + 1)
+    ]
+
+
+def _content_units(units: list[str]) -> list[str]:
+    """Drop units that are only rules, leaders, or punctuation."""
+    return [unit for unit in units if _has_letter_or_digit(unit)]
 
 
 def _longest_repeat_run(
-    tokens: list[str], *, letters: bool, min_chars: int = 0
+    tokens: list[str], counts: Callable[[str], bool], *, min_chars: int = 0
 ) -> int:
     """Longest run of one n-gram (n <= MAX_NGRAM) repeated back-to-back.
 
-    Counts only n-grams that contain a letter, or only those that do not, and
-    only runs spanning at least ``min_chars`` characters. Linear in the token
+    Only n-grams accepted by ``counts`` and runs spanning at least
+    ``min_chars`` characters are considered. Linear in the token
     count: for each width the run ending at each token either starts fresh or
     extends the run one period back.
     """
@@ -277,19 +287,16 @@ def _longest_repeat_run(
                 runs[index] = runs[index - width] + 1
                 if runs[index] > best:
                     text = "".join(gram)
-                    if (
-                        _has_letter(text) == letters
-                        and runs[index] * len(text) >= min_chars
-                    ):
+                    if runs[index] * len(text) >= min_chars and counts(text):
                         best = runs[index]
     return best
 
 
-def _lowest_distinct_ratio(units: list[str]) -> float:
-    """Lowest distinct ratio over any DISTINCT_WINDOW consecutive units."""
+def _lowest_distinct_ratio(units: list[str], window: int) -> float:
+    """Lowest distinct ratio over any ``window`` consecutive units."""
     if not units:
         return 1.0
-    window = min(DISTINCT_WINDOW, len(units))
+    window = min(window, len(units))
     counts = Counter(units[:window])
     lowest = len(counts)
     for index in range(window, len(units)):
@@ -317,9 +324,13 @@ def _degenerate_reason(source: str, translated: str) -> str | None:
         )
 
     output_tokens = _tokenize(translated)
-    for letters, min_chars in ((True, MIN_RUN_CHARS), (False, MIN_SYMBOL_RUN_CHARS)):
+    for output_counts, source_counts, min_chars in (
+        # "$0" may become "0 dollars", so a digit run excuses a word run.
+        (_has_letter, _has_letter_or_digit, MIN_RUN_CHARS),
+        (_has_no_letter, _has_no_letter, MIN_SYMBOL_RUN_CHARS),
+    ):
         output_run = _longest_repeat_run(
-            output_tokens, letters=letters, min_chars=min_chars
+            output_tokens, output_counts, min_chars=min_chars
         )
         if output_run < REPEAT_RUN:
             continue
@@ -327,24 +338,31 @@ def _degenerate_reason(source: str, translated: str) -> str | None:
         # measured per character too: a run of characters in an unspaced
         # script may correspond to one word, or to a run of words.
         source_run = max(
-            _longest_repeat_run(source.split(), letters=letters),
-            _longest_repeat_run(list(source.casefold()), letters=letters),
+            _longest_repeat_run(source.split(), source_counts),
+            _longest_repeat_run(list(source.casefold()), source_counts),
         )
         if output_run > 2 * source_run:
             return f"an n-gram repeats {output_run} times in a row"
 
-    output_units = _distinct_units(translated)
-    if len(output_units) >= MIN_DISTINCT_TOKENS:
-        output_ratio = _lowest_distinct_ratio(output_units)
-        if (
-            output_ratio < LOW_DISTINCT_RATIO
-            and _lowest_distinct_ratio(_distinct_units(source))
-            >= DISTINCT_RATIO_DROP * output_ratio
-        ):
-            return (
-                f"only {output_ratio:.0%} of tokens are distinct within "
-                f"{min(DISTINCT_WINDOW, len(output_units))} consecutive tokens"
+    output_units = _content_units(
+        _shingles(translated) if _is_unspaced(translated) else translated.split()
+    )
+    if len(output_units) < MIN_DISTINCT_TOKENS:
+        return None
+    for window in DISTINCT_WINDOWS:
+        output_ratio = _lowest_distinct_ratio(output_units, window)
+        if output_ratio < LOW_DISTINCT_RATIO:
+            source_ratio = min(
+                _lowest_distinct_ratio(_content_units(units), window)
+                for units in (source.split(), _shingles(source))
             )
+            if source_ratio >= DISTINCT_RATIO_DROP * output_ratio:
+                return (
+                    f"only {output_ratio:.0%} of tokens are distinct within "
+                    f"{min(window, len(output_units))} consecutive tokens"
+                )
+        if window >= len(output_units):
+            break
     return None
 
 

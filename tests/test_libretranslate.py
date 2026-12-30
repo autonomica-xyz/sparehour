@@ -512,10 +512,17 @@ def test_degenerate_reason_flags_long_period_loop_for_long_sources(side, loop):
     assert reason is not None and "distinct" in reason
 
 
-def test_degenerate_reason_flags_symbol_loops():
+def test_degenerate_reason_flags_sentence_length_loops():
+    # A period near 60 characters is only visible in the wider windows.
+    source, thai = _long_thai_pair()
+    reason = libretranslate._degenerate_reason(source * 3, thai[:60] * 20)
+    assert reason is not None and "distinct" in reason
+
+
+@pytest.mark.parametrize("loop", ["- ", "1. 2. 3. 4. 5. "])
+def test_degenerate_reason_flags_loops_without_letters(loop):
     source, _ = _long_normal_pair()
-    reason = libretranslate._degenerate_reason(source, " ".join(["-"] * 60))
-    assert reason is not None and "in a row" in reason
+    assert libretranslate._degenerate_reason(source, loop * 60) is not None
 
 
 @pytest.mark.parametrize(
@@ -544,6 +551,25 @@ def test_degenerate_reason_flags_symbol_loops():
             "small team of analysts located in London.",
             "ははははははは、その基金は1000000000ドルの資産を保有しており......"
             "ロンドンにある少人数のアナリストのチームによって運用されています。",
+        ),
+        # Numbers keep their variety when a unit is split off or spelled out.
+        (
+            " ".join(f"${price}" for price in range(1200, 1230)),
+            " ".join(f"{price} dólares" for price in range(1200, 1230)),
+        ),
+        (
+            "\n".join(f"第{number}章" for number in range(1, 31)),
+            "\n".join(f"Chapter {number}" for number in range(1, 31)),
+        ),
+        ("Fees: $0 $0 $0 $0 $0 $0", "Tarifas: " + "0 dólares " * 6),
+        # A local repeat fills more of a character window than a word window.
+        (
+            _long_thai_pair()[0] + " Hallelujah" * 32,
+            _long_thai_pair()[1] + "哈利路亚" * 32,
+        ),
+        (
+            f"{_long_thai_pair()[0]} {'-' * 30}",
+            f"{_long_thai_pair()[1]}{'ー' * 30}",
         ),
     ],
 )
