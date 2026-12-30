@@ -492,6 +492,32 @@ def test_degenerate_reason_flags_long_period_loop_in_unspaced_output():
     assert reason is not None and "distinct" in reason
 
 
+@pytest.mark.parametrize("separator", ["-" * 80, "." * 80])
+def test_degenerate_reason_ignores_source_separators_when_judging_loops(separator):
+    source, _ = _long_normal_pair()
+    reason = libretranslate._degenerate_reason(
+        f"{source} {separator} {source}", " ".join(["ja"] * 75)
+    )
+    assert reason is not None and "in a row" in reason
+
+
+@pytest.mark.parametrize(
+    "loop", ["der kleine Hund lief schnell wieder nach Hause ", "人权必须受到法律的保护"]
+)
+@pytest.mark.parametrize("side", [0, 1], ids=["spaced-source", "thai-source"])
+def test_degenerate_reason_flags_long_period_loop_for_long_sources(side, loop):
+    # Distinct ratios fall with length, so a long source must not hide a loop.
+    source = " ".join([_long_thai_pair()[side]] * 12)
+    reason = libretranslate._degenerate_reason(source, (loop * 2000)[:6000])
+    assert reason is not None and "distinct" in reason
+
+
+def test_degenerate_reason_flags_symbol_loops():
+    source, _ = _long_normal_pair()
+    reason = libretranslate._degenerate_reason(source, " ".join(["-"] * 60))
+    assert reason is not None and "in a row" in reason
+
+
 @pytest.mark.parametrize(
     "source,translated",
     [
@@ -512,6 +538,12 @@ def test_degenerate_reason_flags_long_period_loop_in_unspaced_output():
             "the end of the current fiscal year.",
             "该合同价值1000000美元，必须在本财政年度结束之前支付，否则公司将承担"
             "全部违约责任并支付相应的利息以及其他费用。",
+        ),
+        (
+            "Hahaha, the fund holds 1 billion dollars… and it is managed by a "
+            "small team of analysts located in London.",
+            "ははははははは、その基金は1000000000ドルの資産を保有しており......"
+            "ロンドンにある少人数のアナリストのチームによって運用されています。",
         ),
     ],
 )
