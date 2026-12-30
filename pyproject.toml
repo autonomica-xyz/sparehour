@@ -25,7 +25,8 @@ classifiers = [
   "Topic :: System :: Distributed Computing",
 ]
 dependencies = [
-  # Floor is the version vLLM 0.36.0 pins, so the wheel installs beside it.
+  # vLLM 0.36.0 needs fastapi <0.137. Do not raise this floor past that while
+  # the llm-batch stack in deploy/llm uses it.
   "fastapi>=0.136.3,<1",
   "httpx>=0.29,<1",
   "jsonschema>=4.26,<5",
