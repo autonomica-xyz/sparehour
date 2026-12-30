@@ -19,7 +19,7 @@ The executor talks to exactly one endpoint class:
   server, not from serialized client calls.
 
 Sleep endpoints are registered only when the server runs with
-``--enable-sleep-mode`` and ``VLLM_SERVER_DEV_MODE=1`` (vLLM 0.20.1). The
+``--enable-sleep-mode`` and ``VLLM_SERVER_DEV_MODE=1`` (vLLM 0.36.0). The
 companion launch requirements live in ``deploy/llm/requirements.txt`` and
 the route environment in ``workloads/llm-batch.yaml``.
 """
