@@ -12,9 +12,9 @@ RUN apt-get update \
 COPY dist/sparehour-*.whl /tmp/
 RUN python3 -m pip install --break-system-packages --no-cache-dir \
       /tmp/sparehour-*.whl \
-      ctranslate2==4.8.1 \
-      sentencepiece==0.2.2 \
-      sacremoses==0.1.1 \
+      ctranslate2==4.9.5 \
+      sentencepiece==0.2.3 \
+      sacremoses==0.2.0 \
       subword-nmt==0.3.8 \
     && rm /tmp/sparehour-*.whl
 COPY state/model-shards/${MODEL_SHARD}/ /opt/models/
