@@ -26,8 +26,8 @@ jobs:
         # CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9: Pillow ImageMath integer
         # divide/modulo can SIGFPE on mode-I pixels with a -1 operand.
         # Sparehour depends on Pillow for Image.open/verify and PNG save only;
-        # it never imports ImageMath. Untrusted artifacts in mode I are
-        # rejected by the image validator. No patched Pillow is on PyPI yet
+        # it never imports ImageMath. As defense in depth the image validator
+        # also rejects artifacts that open as mode I. No patched Pillow is on PyPI yet
         # (13.0.0 is current; 13.1.0 is scheduled to include the fix).
         # Remove --ignore-vuln once CI installs Pillow >= 13.1.0.
         run: python -m pip_audit --skip-editable --desc on --ignore-vuln CVE-2026-137940
