@@ -61,6 +61,9 @@ SOURCE_DISTINCT_RATIO = 0.5
 CHAR_TOKEN_MIN_CHARS = 40
 SPACE_DENSITY = 20
 MAX_NGRAM = 4
+# Unspaced scripts draw on few distinct characters (about 70 for Thai), so
+# their distinct ratio is measured over runs of this many characters.
+SHINGLE_CHARS = 4
 
 _CONTROL_CHARS = re.compile(r"[^\x20-\x7e\r\n\t]")
 
@@ -213,14 +216,26 @@ def _translate(
         ) from exc
 
 
-def _tokenize(text: str) -> list[str]:
-    """Whitespace tokens, or per-character tokens for unspaced CJK/Thai."""
-    if (
+def _is_unspaced(text: str) -> bool:
+    return (
         len(text) >= CHAR_TOKEN_MIN_CHARS
         and text.count(" ") * SPACE_DENSITY < len(text)
-    ):
-        return list(text)
-    return text.split()
+    )
+
+
+def _tokenize(text: str) -> list[str]:
+    """Whitespace tokens, or per-character tokens for unspaced CJK/Thai."""
+    return list(text) if _is_unspaced(text) else text.split()
+
+
+def _distinct_units(text: str) -> list[str]:
+    """Whitespace tokens, or character shingles for unspaced CJK/Thai."""
+    if not _is_unspaced(text):
+        return text.split()
+    return [
+        text[index : index + SHINGLE_CHARS]
+        for index in range(len(text) - SHINGLE_CHARS + 1)
+    ]
 
 
 def _longest_repeat_run(tokens: list[str]) -> int:
@@ -253,9 +268,9 @@ def _degenerate_reason(source: str, translated: str) -> str | None:
     """Return a short human reason when a translation fails the sanity check.
 
     Screens the response of a service that exposes no generation controls.
-    Both rules compare against the same metric on the source text, so prose
-    that is legitimately repetitive (or legitimately longer) passes: normal
-    translations, including zh/ja -> en character expansion, stay clean.
+    Every rule is relative to the source text, so prose that is legitimately
+    repetitive (or legitimately longer) passes: normal translations, including
+    zh/ja -> en expansion and long en -> th/zh/ja output, stay clean.
     """
     if len(translated) > LENGTH_RATIO * len(source) + LENGTH_SLACK:
         return (
@@ -263,21 +278,25 @@ def _degenerate_reason(source: str, translated: str) -> str | None:
             f"{LENGTH_RATIO}x the {len(source)}-character source"
         )
 
-    output_tokens = _tokenize(translated)
-    output_run = _longest_repeat_run(output_tokens)
+    output_run = _longest_repeat_run(_tokenize(translated))
     if output_run >= REPEAT_RUN:
-        source_run = _longest_repeat_run(_tokenize(source))
+        # The two sides may be tokenized differently, so the source is always
+        # measured per character too: "1000000" or a dot leader is one word
+        # in English but a run of characters inside a Chinese translation.
+        source_run = max(
+            _longest_repeat_run(source.split()),
+            _longest_repeat_run(list(source)),
+        )
         if output_run > 2 * source_run:
             return f"an n-gram repeats {output_run} times in a row"
 
-    if len(output_tokens) >= MIN_DISTINCT_TOKENS:
-        output_ratio = _distinct_ratio(output_tokens)
-        if output_ratio < LOW_DISTINCT_RATIO:
-            source_tokens = _tokenize(source)
-            if _distinct_ratio(source_tokens) >= SOURCE_DISTINCT_RATIO:
+    output_units = _distinct_units(translated)
+    if len(output_units) >= MIN_DISTINCT_TOKENS:
+        if _distinct_ratio(output_units) < LOW_DISTINCT_RATIO:
+            if _distinct_ratio(_tokenize(source)) >= SOURCE_DISTINCT_RATIO:
                 return (
-                    f"only {len(set(output_tokens))} distinct tokens "
-                    f"in {len(output_tokens)}"
+                    f"only {len(set(output_units))} distinct tokens "
+                    f"in {len(output_units)}"
                 )
     return None
 

@@ -418,6 +418,41 @@ def _long_normal_pair() -> tuple[str, str]:
     return " ".join(english), " ".join(german)
 
 
+def _long_thai_pair() -> tuple[str, str]:
+    """Opening recitals of the Universal Declaration of Human Rights.
+
+    Thai has no word spaces and about 70 characters, so correct long output
+    has a very low distinct-character ratio.
+    """
+    english = (
+        "Whereas recognition of the inherent dignity and of the equal and "
+        "inalienable rights of all members of the human family is the "
+        "foundation of freedom, justice and peace in the world, Whereas "
+        "disregard and contempt for human rights have resulted in barbarous "
+        "acts which have outraged the conscience of mankind, and the advent "
+        "of a world in which human beings shall enjoy freedom of speech and "
+        "belief and freedom from fear and want has been proclaimed as the "
+        "highest aspiration of the common people, Whereas it is essential, if "
+        "man is not to be compelled to have recourse, as a last resort, to "
+        "rebellion against tyranny and oppression, that human rights should "
+        "be protected by the rule of law,"
+    )
+    thai = (
+        "โดยที่การยอมรับนับถือเกียรติศักดิ์ประจำตัว และสิทธิเท่าเทียม"
+        "กันและโอนมิได้ของบรรดา สมาชิก ทั้ง หลายแห่งครอบครัว มนุษย์เป"
+        "็นหลักมูลเหตุแห่งอิสรภาพ ความยุติธรรม และสันติภาพในโลก โดยที"
+        "่การไม่นำพาและการเหยียดหยามต่อสิทธิมนุษยชน ยังผลให้มีการหระท"
+        "ำอันป่าเถื่อน ซี่งเป็นการละเมิดมโนธรรมของมนุษยชาติอย่างร้ายแ"
+        "รง และใต้[ได้]มีการประกาศว่า ปณิธานสูงสุดของสามัญชนได้แก่ควา"
+        "มต้องการให้มนุษย์มีชีวิตอยู่ในโลกด้วยอิสรภาพในการพูด และความ"
+        "เชื่อถือ และอิสรภาพพ้นจากความหวาดกลัวและความต้องการ โดยที่เป"
+        "็นการจำเป็นอย่างยิ่งที่สิทธิมนุษยชนควรได้รับความคุ้มครองโดยห"
+        "ลักบังคับของกฎหมาย ถ้าไม่ประสงค์จะให้คนตกอยู่ในบังคับให้หันเ"
+        "ข้าหาการขบถขัดขืนต่อทรราชและการกดขี่เป็นวิถีทางสุดท้าย"
+    )
+    return english, thai
+
+
 def test_degenerate_reason_flags_the_real_bad_sample():
     reason = libretranslate._degenerate_reason(
         "Same call twice, one job.", _DEGENERATE_SAMPLE
@@ -448,6 +483,15 @@ def test_degenerate_reason_flags_unspaced_repetition_within_length_bound():
     assert reason is not None and "in a row" in reason
 
 
+def test_degenerate_reason_flags_long_period_loop_in_unspaced_output():
+    # The loop is longer than MAX_NGRAM, so only the distinct rule sees it.
+    source, thai = _long_thai_pair()
+    looped = thai[:60] + thai[60:72] * 40
+    assert len(looped) <= libretranslate.LENGTH_RATIO * len(source)
+    reason = libretranslate._degenerate_reason(source, looped)
+    assert reason is not None and "distinct" in reason
+
+
 @pytest.mark.parametrize(
     "source,translated",
     [
@@ -458,7 +502,17 @@ def test_degenerate_reason_flags_unspaced_repetition_within_length_bound():
         # A repetitive source may legitimately translate to a repetitive
         # output; only output far more cyclic than its source is degenerate.
         ("ha ha ha ha ha ha ha ha", "ha ha ha ha ha ha ha ha"),
+        ("哈哈哈哈哈哈哈", "ha ha ha ha ha ha ha"),
         _long_normal_pair(),
+        _long_thai_pair(),
+        # One English word, but a run of six zeros once the unspaced Chinese
+        # translation is tokenized per character.
+        (
+            "The contract is worth 1000000 US dollars and must be paid before "
+            "the end of the current fiscal year.",
+            "该合同价值1000000美元，必须在本财政年度结束之前支付，否则公司将承担"
+            "全部违约责任并支付相应的利息以及其他费用。",
+        ),
     ],
 )
 def test_degenerate_reason_accepts_normal_translations(source, translated):
