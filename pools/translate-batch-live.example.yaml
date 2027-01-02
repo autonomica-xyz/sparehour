@@ -1,8 +1,10 @@
 # Example pool: ordered translation-batch workers on rented capacity.
 #
 # The image below is the official Python 3.10 LibreTranslate CUDA image pinned
-# by digest. The SPAREHOUR wheel supports Python >=3.10. For production, build an
-# image that pre-bakes the wheel, sitecustomize shim, and audited language packs,
+# by digest. The SPAREHOUR wheel now requires Python >=3.11, so the pip install in
+# this command fails on that interpreter: use an image whose python3 is 3.11 or
+# newer before running this example. For production, build an image that
+# pre-bakes the wheel, sitecustomize shim, and audited language packs,
 # then pin that digest here — startup installation/download is integration-only.
 api_version: sparehour.example/v1alpha1
 id: translate-batch-live

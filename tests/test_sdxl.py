@@ -77,6 +77,43 @@ def loader(monkeypatch):
     return loaded
 
 
+def test_load_pipeline_uses_apis_shared_by_supported_diffusers(monkeypatch):
+    # diffusers 0.44 removed the pipeline-level enable_vae_slicing() wrapper;
+    # the VAE method exists in every supported release.
+    calls = []
+
+    class Pipeline:
+        vae = SimpleNamespace(enable_slicing=lambda: calls.append("slicing"))
+
+        def set_progress_bar_config(self, **kwargs):
+            calls.append(kwargs)
+
+        def to(self, device):
+            calls.append(device)
+            return self
+
+    pipeline = Pipeline()
+    torch = SimpleNamespace(
+        float16="float16",
+        backends=SimpleNamespace(
+            cuda=SimpleNamespace(matmul=SimpleNamespace(allow_tf32=False))
+        ),
+    )
+    diffusers = SimpleNamespace(
+        DiffusionPipeline=SimpleNamespace(from_pretrained=lambda *a, **k: pipeline)
+    )
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    monkeypatch.setitem(sys.modules, "diffusers", diffusers)
+
+    loaded = sdxl._load_pipeline(
+        source="/models/sdxl", revision=REVISION, variant="fp16",
+        model_dir=True, cache_dir="", device="cuda:0",
+    )
+
+    assert loaded is pipeline
+    assert calls == ["slicing", {"disable": True}, "cuda:0"]
+
+
 def test_png_dimensions_and_model_provenance(snapshot, loader, tmp_path):
     result = sdxl.SdxlExecutor().execute(job=_job(snapshot), workdir=tmp_path, gpu_index=0)
     assert result[0]["media_type"] == "image/png"

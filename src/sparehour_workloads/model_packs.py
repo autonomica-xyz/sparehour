@@ -732,7 +732,7 @@ def _child_download(spec: dict[str, Any]) -> None:
     """Child half: list repo metadata, download, verify, write the report.
 
     ``huggingface_hub`` is imported lazily here — the parent module stays
-    importable without it. Both the 0.36 and 1.x APIs are honoured: no
+    importable without it. The 0.36, 1.x and 2.x APIs are honoured: no
     ``local_dir_use_symlinks`` (removed in 1.x) and no token plumbing beyond
     the ambient HF_TOKEN/HF_ENDPOINT environment the operator provides.
     """
